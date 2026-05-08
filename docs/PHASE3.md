@@ -63,10 +63,10 @@ attendance/.npmrc
 That file points npm to:
 
 ```text
-http://localhost:8081/repository/npm-group/
+http://host.docker.internal:8081/repository/npm-group/
 ```
 
-or whatever value is provided through the Jenkins `NEXUS_NPM_REGISTRY` parameter.
+or whatever value is provided through the Jenkins `NEXUS_NPM_REGISTRY` parameter. If Jenkins runs directly on the host instead of inside the provided Docker Compose container, use `http://localhost:8081/repository/npm-group/`.
 
 The file is deleted in the pipeline `post` block so registry credentials are not left in the workspace.
 
@@ -74,17 +74,17 @@ The file is deleted in the pipeline `post` block so registry credentials are not
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `NEXUS_NPM_REGISTRY` | `http://localhost:8081/repository/npm-group/` | Nexus npm group endpoint used by `npm ci`. |
+| `NEXUS_NPM_REGISTRY` | `http://host.docker.internal:8081/repository/npm-group/` | Nexus npm group endpoint used by `npm ci` from the local Jenkins container. |
 | `NEXUS_NPM_AUTH_ENABLED` | `false` | Enable this when Nexus npm reads require authentication. |
 | `NEXUS_NPM_CREDENTIALS_ID` | `nexus-npm-credentials` | Jenkins username/password credential for Nexus npm access. |
 
-Important: if Jenkins runs inside Docker, `localhost` means the Jenkins container, not the host machine. In that case, use a reachable host such as:
+Important: if Jenkins runs inside Docker, `localhost` means the Jenkins container, not the host machine. The provided Jenkins Compose file already maps `host.docker.internal` to the host gateway, so use:
 
 ```text
 http://host.docker.internal:8081/repository/npm-group/
 ```
 
-or place Jenkins and Nexus on the same Docker network and use the Nexus service name.
+If Jenkins runs directly on the host, use `http://localhost:8081/repository/npm-group/`. Another option is to place Jenkins and Nexus on the same Docker network and use the Nexus service name.
 
 ## Jenkins Credentials
 

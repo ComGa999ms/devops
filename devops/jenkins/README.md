@@ -52,7 +52,7 @@ The agent that runs `Jenkinsfile` must have:
 - Node.js 22 or compatible Node.js runtime.
 - npm.
 - Git.
-- Network access to Nexus at `http://localhost:8081` or the real Nexus host.
+- Network access to Nexus at `http://host.docker.internal:8081` from the provided Jenkins container, or `http://localhost:8081` when Jenkins runs directly on the host.
 
 Docker, Trivy, Semgrep, and Gitleaks are not required by Phase 3 yet, but they will be needed in Phase 4.
 
@@ -70,7 +70,7 @@ The Jenkinsfile defines these parameters:
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `NEXUS_NPM_REGISTRY` | `http://localhost:8081/repository/npm-group/` | npm registry used by `npm ci`. |
+| `NEXUS_NPM_REGISTRY` | `http://host.docker.internal:8081/repository/npm-group/` | npm registry used by `npm ci` from the provided Jenkins container. |
 | `NEXUS_NPM_AUTH_ENABLED` | `false` | Set to `true` when Nexus npm reads require authentication. |
 | `NEXUS_NPM_CREDENTIALS_ID` | `nexus-npm-credentials` | Jenkins username/password credential ID for Nexus npm access. |
 

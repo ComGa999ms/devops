@@ -10,7 +10,7 @@ pipeline {
   parameters {
     string(
       name: 'NEXUS_NPM_REGISTRY',
-      defaultValue: 'http://localhost:8081/repository/npm-group/',
+      defaultValue: 'http://host.docker.internal:8081/repository/npm-group/',
       description: 'Nexus npm group registry used by npm ci.'
     )
     booleanParam(
@@ -92,8 +92,8 @@ ${registryAuthPath}:email=jenkins@example.local
         sh '''
           set -eu
           cd "$APP_DIR"
-          npm ci --workspace frontend --workspace backend --include-workspace-root > ../npm-ci.log 2>&1
-          npm run prisma:generate --workspace backend > ../prisma-generate.log 2>&1
+          npm ci --workspace frontend --workspace backend --include-workspace-root > ../npm-ci.log 2>&1 || { cat ../npm-ci.log; exit 1; }
+          npm run prisma:generate --workspace backend > ../prisma-generate.log 2>&1 || { cat ../prisma-generate.log; exit 1; }
         '''
       }
     }
@@ -103,7 +103,7 @@ ${registryAuthPath}:email=jenkins@example.local
         sh '''
           set -eu
           cd "$APP_DIR"
-          npm run lint --workspace frontend > ../frontend-lint.log 2>&1
+          npm run lint --workspace frontend > ../frontend-lint.log 2>&1 || { cat ../frontend-lint.log; exit 1; }
         '''
       }
     }
@@ -113,7 +113,7 @@ ${registryAuthPath}:email=jenkins@example.local
         sh '''
           set -eu
           cd "$APP_DIR"
-          npm run build:backend > ../backend-build.log 2>&1
+          npm run build:backend > ../backend-build.log 2>&1 || { cat ../backend-build.log; exit 1; }
         '''
       }
     }
@@ -123,7 +123,7 @@ ${registryAuthPath}:email=jenkins@example.local
         sh '''
           set -eu
           cd "$APP_DIR"
-          npm run build:frontend > ../frontend-build.log 2>&1
+          npm run build:frontend > ../frontend-build.log 2>&1 || { cat ../frontend-build.log; exit 1; }
         '''
       }
     }
