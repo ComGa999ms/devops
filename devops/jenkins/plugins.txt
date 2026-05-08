@@ -3,5 +3,6 @@ docker-workflow
 git
 github
 pipeline-stage-view
+timestamper
 workflow-aggregator
 ws-cleanup

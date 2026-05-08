@@ -575,6 +575,29 @@ http://host.docker.internal:8081/repository/npm-group/
 
 or attach Jenkins and Nexus to the same Docker network.
 
+### Jenkins Rejects `timestamps()`
+
+Symptom:
+
+```text
+Invalid option type "timestamps"
+```
+
+Cause:
+
+The Jenkins image does not have the Timestamper plugin installed, so Declarative Pipeline cannot parse the `timestamps()` option in `Jenkinsfile`.
+
+Fix:
+
+- Confirm `devops/jenkins/plugins.txt` contains `timestamper`.
+- Rebuild and restart Jenkins:
+
+```bash
+docker compose -f devops/jenkins/docker-compose.jenkins.yml up -d --build
+```
+
+- Commit and push both `Jenkinsfile` and `devops/jenkins/plugins.txt` to the branch used by the Jenkins job.
+
 ### npm Authentication Fails
 
 Symptom:
