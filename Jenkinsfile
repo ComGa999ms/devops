@@ -77,6 +77,7 @@ audit=false
               ).trim()
 
               npmrc = """${npmrc}${registryAuthPath}:_auth=${authToken}
+              ${registryAuthPath}:always-auth=true
 ${registryAuthPath}:email=jenkins@example.local
 """
             }
