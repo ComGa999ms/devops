@@ -91,6 +91,7 @@ Added the Docker and local container validation files for the attendance applica
 The backend Dockerfile:
 
 - Uses `node:22-alpine`.
+- Installs OpenSSL in the dependency stage so Prisma migration and schema engines can run.
 - Installs backend workspace dependencies from the root lockfile.
 - Generates Prisma Client.
 - Builds TypeScript into `backend/dist`.

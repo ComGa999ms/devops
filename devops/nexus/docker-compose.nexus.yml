@@ -1,0 +1,22 @@
+name: attendance-devops-nexus
+
+services:
+  nexus:
+    image: ${NEXUS_IMAGE:-sonatype/nexus3:latest}
+    ports:
+      - "${NEXUS_HTTP_PORT:-8081}:8081"
+      - "${NEXUS_DOCKER_HOSTED_PORT:-8082}:8082"
+      - "${NEXUS_DOCKER_PROXY_PORT:-8083}:8083"
+      - "${NEXUS_DOCKER_GROUP_PORT:-8084}:8084"
+    environment:
+      INSTALL4J_ADD_VM_PARAMS: >-
+        -Xms512m
+        -Xmx1024m
+        -XX:MaxDirectMemorySize=1024m
+        -Dnexus.scripts.allowCreation=true
+    volumes:
+      - nexus-data:/nexus-data
+    restart: unless-stopped
+
+volumes:
+  nexus-data:

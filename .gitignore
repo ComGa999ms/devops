@@ -1,0 +1,10 @@
+# Local Nexus runtime state and secrets
+devops/nexus/.env
+devops/nexus/nexus-data/
+
+# Local Jenkins runtime state
+devops/jenkins/jenkins-home/
+
+# Local OS/editor noise
+.DS_Store
+*.log

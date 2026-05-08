@@ -1,0 +1,20 @@
+name: attendance-devops-jenkins
+
+services:
+  jenkins:
+    build:
+      context: ../..
+      dockerfile: devops/jenkins/Dockerfile
+    ports:
+      - "8085:8080"
+      - "50000:50000"
+    environment:
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=true"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  jenkins-home:
