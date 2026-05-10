@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS deps
+ARG NODE_IMAGE=node:22-alpine
+
+FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 
 RUN apk add --no-cache openssl
@@ -20,7 +22,7 @@ COPY backend/src backend/src
 RUN npm run build --workspace backend
 RUN npm prune --omit=dev
 
-FROM node:22-alpine AS runtime
+FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
 ENV PORT=5000
 

@@ -1,12 +1,15 @@
-# Jenkins Phase 3 Setup
+# Jenkins Phase 3 and Phase 4 Setup
 
-This directory documents the Jenkins configuration needed for Phase 3: CI with Nexus dependency caching.
+This directory documents the Jenkins configuration needed for:
+
+- Phase 3: CI with Nexus dependency caching.
+- Phase 4: DevSecOps scanning and private Docker image publishing to Nexus.
 
 ## Local Jenkins Lab Runtime
 
 This directory includes a Jenkins image for the lab:
 
-- `Dockerfile`: Jenkins LTS with Git, Node.js 22, npm, and required plugins.
+- `Dockerfile`: Jenkins LTS with Git, Node.js 22, npm, Docker CLI, Semgrep, Gitleaks, Trivy, and required plugins.
 - `docker-compose.jenkins.yml`: starts Jenkins on `http://localhost:8085`.
 - `plugins.txt`: Jenkins plugins installed into the image.
 
@@ -52,13 +55,17 @@ The agent that runs `Jenkinsfile` must have:
 - Node.js 22 or compatible Node.js runtime.
 - npm.
 - Git.
+- Docker CLI connected to a Docker daemon for Phase 4 image build/push.
+- Semgrep.
+- Gitleaks.
+- Trivy.
 - Network access to Nexus at `http://host.docker.internal:8081` from the provided Jenkins container, or `http://localhost:8081` when Jenkins runs directly on the host.
 
-Docker, Trivy, Semgrep, and Gitleaks are not required by Phase 3 yet, but they will be needed in Phase 4.
+Important: the provided Compose file does not mount the host Docker socket by default. Mounting the Docker socket into Jenkins gives the CI container broad control over the host Docker daemon. For a safer setup, run Phase 4 on a dedicated Jenkins agent or VM that is intended to build images. For a local lab, you may explicitly configure Docker daemon access after accepting that risk.
 
 ## Pipeline Location
 
-The Phase 3 pipeline is defined at the repository root:
+The Phase 3 and Phase 4 pipeline is defined at the repository root:
 
 ```text
 Jenkinsfile
@@ -71,8 +78,16 @@ The Jenkinsfile defines these parameters:
 | Parameter | Default | Purpose |
 | --- | --- | --- |
 | `NEXUS_NPM_REGISTRY` | `http://host.docker.internal:8081/repository/npm-group/` | npm registry used by `npm ci` from the provided Jenkins container. |
-| `NEXUS_NPM_AUTH_ENABLED` | `false` | Set to `true` when Nexus npm reads require authentication. |
+| `NEXUS_NPM_AUTH_ENABLED` | `true` | Set to `true` when Nexus npm reads require authentication. |
 | `NEXUS_NPM_CREDENTIALS_ID` | `nexus-npm-credentials` | Jenkins username/password credential ID for Nexus npm access. |
+| `NEXUS_DOCKER_PUSH_REGISTRY` | `localhost:8082` | `docker-hosted` registry as seen by the Docker daemon. |
+| `NEXUS_DOCKER_SCAN_REGISTRY` | `host.docker.internal:8082` | `docker-hosted` registry as seen by Trivy on the Jenkins agent. |
+| `NEXUS_DOCKER_PROXY_REGISTRY` | `localhost:8083` | `docker-proxy` registry used for Dockerfile base images. |
+| `NEXUS_DOCKER_CREDENTIALS_ID` | `nexus-docker-jenkins` | Jenkins username/password credential for Docker push and image scan auth. |
+| `RELEASE_TAG` | empty | Optional semantic release tag such as `v1.0.0`. |
+| `TRIVY_SEVERITY` | `CRITICAL` | Vulnerability severity threshold that fails Trivy scans. |
+| `UPLOAD_SECURITY_REPORTS_TO_NEXUS` | `false` | Upload reports to Nexus `raw-hosted` when enabled. |
+| `NEXUS_RAW_REPORT_URL` | `http://host.docker.internal:8081/repository/raw-hosted/attendance` | Base raw repository URL for optional report upload. |
 
 For Jenkins running outside the host machine, replace `localhost` with the reachable Nexus DNS name or IP address.
 
@@ -101,7 +116,7 @@ Events: Just the push event
 
 For pull request validation, also enable pull request events or configure a multibranch pipeline.
 
-## Phase 3 Pipeline Stages
+## Pipeline Stages
 
 The Jenkinsfile runs:
 
@@ -138,6 +153,15 @@ npm run build:backend
 npm run build:frontend
 ```
 
+9. Run Semgrep source scanning.
+10. Run Gitleaks secret scanning.
+11. Run Trivy filesystem/dependency scanning.
+12. Build backend and frontend Docker images.
+13. Push `build-<jenkins-build-number>` and `<git-commit-sha>` tags to Nexus `docker-hosted`.
+14. Run Trivy remote image scans against images in Nexus.
+15. Generate CycloneDX SBOM files for frontend and backend images.
+16. Optionally upload logs, reports, and SBOM files to Nexus `raw-hosted`.
+
 If any command fails, Jenkins stops immediately and marks the build as failed.
 
 ## Archived Logs
@@ -149,5 +173,22 @@ The pipeline archives:
 - `frontend-lint.log`
 - `backend-build.log`
 - `frontend-build.log`
+- `semgrep.log`
+- `semgrep-report.json`
+- `gitleaks.log`
+- `gitleaks-report.json`
+- `trivy-fs.log`
+- `trivy-fs-report.json`
+- `docker-build-backend.log`
+- `docker-build-frontend.log`
+- `docker-push-backend.log`
+- `docker-push-frontend.log`
+- `trivy-backend-image.log`
+- `trivy-backend-image-report.json`
+- `trivy-frontend-image.log`
+- `trivy-frontend-image-report.json`
+- `sbom-backend.cdx.json`
+- `sbom-frontend.cdx.json`
+- `image-metadata.json`
 
 These logs are useful for identifying exactly which quality gate failed.

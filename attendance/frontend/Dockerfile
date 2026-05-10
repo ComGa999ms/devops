@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS build
+ARG NODE_IMAGE=node:22-alpine
+ARG NGINX_IMAGE=nginx:1.27-alpine
+
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -11,7 +14,7 @@ RUN npm ci --workspace frontend --include-workspace-root
 COPY frontend frontend
 RUN npm run build --workspace frontend
 
-FROM nginx:1.27-alpine AS runtime
+FROM ${NGINX_IMAGE} AS runtime
 ENV BACKEND_UPSTREAM=http://backend:5000
 
 COPY frontend/nginx.conf.template /etc/nginx/templates/default.conf.template

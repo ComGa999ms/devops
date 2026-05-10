@@ -1,0 +1,17 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow local lab placeholders and documentation examples."
+regexes = [
+  '''change_this[_A-Za-z0-9-]*''',
+  '''change_me_for_local_devops_only''',
+  '''admin_password''',
+  '''jenkins@example\.local''',
+  '''k8s-puller@example\.local''',
+  '''developer-reader@example\.local'''
+]
+paths = [
+  '''(^|/)docs/.*''',
+  '''(^|/).*\.env\.example$'''
+]

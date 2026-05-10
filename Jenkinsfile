@@ -15,7 +15,7 @@ pipeline {
     )
     booleanParam(
       name: 'NEXUS_NPM_AUTH_ENABLED',
-      defaultValue: false,
+      defaultValue: true,
       description: 'Enable when Nexus npm-group requires authentication.'
     )
     string(
@@ -23,11 +23,52 @@ pipeline {
       defaultValue: 'nexus-npm-credentials',
       description: 'Jenkins username/password credentials for Nexus npm access.'
     )
+    string(
+      name: 'NEXUS_DOCKER_PUSH_REGISTRY',
+      defaultValue: 'localhost:8082',
+      description: 'Nexus docker-hosted registry as seen by the Docker daemon.'
+    )
+    string(
+      name: 'NEXUS_DOCKER_SCAN_REGISTRY',
+      defaultValue: 'host.docker.internal:8082',
+      description: 'Nexus docker-hosted registry as seen by Trivy running on the Jenkins agent.'
+    )
+    string(
+      name: 'NEXUS_DOCKER_PROXY_REGISTRY',
+      defaultValue: 'localhost:8083',
+      description: 'Nexus docker-proxy registry used for Dockerfile base images.'
+    )
+    string(
+      name: 'NEXUS_DOCKER_CREDENTIALS_ID',
+      defaultValue: 'nexus-docker-jenkins',
+      description: 'Jenkins username/password credentials for Docker push and image scans.'
+    )
+    string(
+      name: 'RELEASE_TAG',
+      defaultValue: '',
+      description: 'Optional release tag such as v1.0.0. Leave empty for CI builds.'
+    )
+    choice(
+      name: 'TRIVY_SEVERITY',
+      choices: ['CRITICAL', 'HIGH,CRITICAL'],
+      description: 'Vulnerability severities that fail Trivy filesystem and image scans.'
+    )
+    booleanParam(
+      name: 'UPLOAD_SECURITY_REPORTS_TO_NEXUS',
+      defaultValue: false,
+      description: 'Upload logs and JSON reports to Nexus raw-hosted after the pipeline.'
+    )
+    string(
+      name: 'NEXUS_RAW_REPORT_URL',
+      defaultValue: 'http://host.docker.internal:8081/repository/raw-hosted/attendance',
+      description: 'Base URL for optional security report uploads.'
+    )
   }
 
   environment {
     APP_DIR = 'attendance'
     CI = 'true'
+    DOCKER_BUILDKIT = '1'
     NPM_CONFIG_AUDIT = 'false'
     NPM_CONFIG_FUND = 'false'
   }
@@ -45,6 +86,10 @@ pipeline {
           set -eu
           node --version
           npm --version
+          docker --version
+          semgrep --version
+          gitleaks version
+          trivy --version
         '''
       }
     }
@@ -77,7 +122,7 @@ audit=false
               ).trim()
 
               npmrc = """${npmrc}${registryAuthPath}:_auth=${authToken}
-              ${registryAuthPath}:always-auth=true
+${registryAuthPath}:always-auth=true
 ${registryAuthPath}:email=jenkins@example.local
 """
             }
@@ -128,18 +173,243 @@ ${registryAuthPath}:email=jenkins@example.local
         '''
       }
     }
+
+    stage('Semgrep Source Scan') {
+      steps {
+        sh '''
+          set -eu
+          semgrep scan --error --config devops/security/semgrep.yml --json --output semgrep-report.json "$APP_DIR" > semgrep.log 2>&1 || { cat semgrep.log; exit 1; }
+          cat semgrep.log
+        '''
+      }
+    }
+
+    stage('Gitleaks Secret Scan') {
+      steps {
+        sh '''
+          set -eu
+          gitleaks detect --source . --config devops/security/gitleaks.toml --redact --report-format json --report-path gitleaks-report.json --exit-code 1 > gitleaks.log 2>&1 || { cat gitleaks.log; exit 1; }
+          cat gitleaks.log
+        '''
+      }
+    }
+
+    stage('Trivy Filesystem Scan') {
+      steps {
+        sh '''
+          set -eu
+          trivy fs --scanners vuln,secret,misconfig --skip-dirs "$APP_DIR/node_modules" --ignore-unfixed --severity "$TRIVY_SEVERITY" --format json --output trivy-fs-report.json --exit-code 1 "$APP_DIR" > trivy-fs.log 2>&1 || { cat trivy-fs.log; exit 1; }
+          cat trivy-fs.log
+        '''
+      }
+    }
+
+    stage('Prepare Image Metadata') {
+      steps {
+        script {
+          env.GIT_COMMIT_SHORT = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+          env.IMAGE_TAG_BUILD = "build-${env.BUILD_NUMBER}"
+          env.IMAGE_TAG_SHA = env.GIT_COMMIT_SHORT
+
+          def releaseTag = params.RELEASE_TAG.trim()
+          if (releaseTag && !(releaseTag ==~ /^[A-Za-z0-9_.-]+$/)) {
+            error('RELEASE_TAG may only contain letters, numbers, underscore, dot, and dash.')
+          }
+          env.RELEASE_TAG_NORMALIZED = releaseTag
+
+          env.BACKEND_IMAGE_BUILD = "${params.NEXUS_DOCKER_PUSH_REGISTRY}/attendance/backend:${env.IMAGE_TAG_BUILD}"
+          env.BACKEND_IMAGE_SHA = "${params.NEXUS_DOCKER_PUSH_REGISTRY}/attendance/backend:${env.IMAGE_TAG_SHA}"
+          env.FRONTEND_IMAGE_BUILD = "${params.NEXUS_DOCKER_PUSH_REGISTRY}/attendance/frontend:${env.IMAGE_TAG_BUILD}"
+          env.FRONTEND_IMAGE_SHA = "${params.NEXUS_DOCKER_PUSH_REGISTRY}/attendance/frontend:${env.IMAGE_TAG_SHA}"
+
+          env.BACKEND_IMAGE_SCAN = "${params.NEXUS_DOCKER_SCAN_REGISTRY}/attendance/backend:${env.IMAGE_TAG_BUILD}"
+          env.FRONTEND_IMAGE_SCAN = "${params.NEXUS_DOCKER_SCAN_REGISTRY}/attendance/frontend:${env.IMAGE_TAG_BUILD}"
+
+          if (releaseTag) {
+            env.BACKEND_IMAGE_RELEASE = "${params.NEXUS_DOCKER_PUSH_REGISTRY}/attendance/backend:${releaseTag}"
+            env.FRONTEND_IMAGE_RELEASE = "${params.NEXUS_DOCKER_PUSH_REGISTRY}/attendance/frontend:${releaseTag}"
+          } else {
+            env.BACKEND_IMAGE_RELEASE = ''
+            env.FRONTEND_IMAGE_RELEASE = ''
+          }
+
+          writeFile file: 'image-metadata.json', text: """{
+  "buildTag": "${env.IMAGE_TAG_BUILD}",
+  "commitTag": "${env.IMAGE_TAG_SHA}",
+  "releaseTag": "${releaseTag}",
+  "backendImage": "${env.BACKEND_IMAGE_BUILD}",
+  "frontendImage": "${env.FRONTEND_IMAGE_BUILD}",
+  "backendScanImage": "${env.BACKEND_IMAGE_SCAN}",
+  "frontendScanImage": "${env.FRONTEND_IMAGE_SCAN}"
+}
+"""
+        }
+      }
+    }
+
+    stage('Configure Docker Registry Auth') {
+      steps {
+        withCredentials([
+          usernamePassword(
+            credentialsId: params.NEXUS_DOCKER_CREDENTIALS_ID,
+            usernameVariable: 'NEXUS_DOCKER_USER',
+            passwordVariable: 'NEXUS_DOCKER_PASSWORD'
+          )
+        ]) {
+          sh '''
+            set +x
+            set -eu
+            mkdir -p "$WORKSPACE/.docker"
+            auth="$(printf "%s:%s" "$NEXUS_DOCKER_USER" "$NEXUS_DOCKER_PASSWORD" | base64 | tr -d "\\n")"
+            cat > "$WORKSPACE/.docker/config.json" <<EOF
+{"auths":{"${NEXUS_DOCKER_PUSH_REGISTRY}":{"auth":"${auth}"},"${NEXUS_DOCKER_PROXY_REGISTRY}":{"auth":"${auth}"}}}
+EOF
+          '''
+        }
+      }
+    }
+
+    stage('Build Docker Images') {
+      steps {
+        sh '''
+          set -eu
+          export DOCKER_CONFIG="$WORKSPACE/.docker"
+
+          docker build --pull \
+            --build-arg NODE_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/node:22-alpine" \
+            --label "org.opencontainers.image.revision=$GIT_COMMIT_SHORT" \
+            --label "org.opencontainers.image.source=${GIT_URL:-unknown}" \
+            -f "$APP_DIR/backend/Dockerfile" \
+            -t "$BACKEND_IMAGE_BUILD" \
+            -t "$BACKEND_IMAGE_SHA" \
+            "$APP_DIR" > docker-build-backend.log 2>&1 || { cat docker-build-backend.log; exit 1; }
+
+          docker build --pull \
+            --build-arg NODE_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/node:22-alpine" \
+            --build-arg NGINX_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/nginx:1.27-alpine" \
+            --label "org.opencontainers.image.revision=$GIT_COMMIT_SHORT" \
+            --label "org.opencontainers.image.source=${GIT_URL:-unknown}" \
+            -f "$APP_DIR/frontend/Dockerfile" \
+            -t "$FRONTEND_IMAGE_BUILD" \
+            -t "$FRONTEND_IMAGE_SHA" \
+            "$APP_DIR" > docker-build-frontend.log 2>&1 || { cat docker-build-frontend.log; exit 1; }
+
+          if [ -n "${RELEASE_TAG_NORMALIZED:-}" ]; then
+            docker tag "$BACKEND_IMAGE_BUILD" "$BACKEND_IMAGE_RELEASE"
+            docker tag "$FRONTEND_IMAGE_BUILD" "$FRONTEND_IMAGE_RELEASE"
+          fi
+        '''
+      }
+    }
+
+    stage('Push Private Images to Nexus') {
+      steps {
+        sh '''
+          set -eu
+          export DOCKER_CONFIG="$WORKSPACE/.docker"
+
+          docker push "$BACKEND_IMAGE_BUILD" > docker-push-backend.log 2>&1 || { cat docker-push-backend.log; exit 1; }
+          docker push "$BACKEND_IMAGE_SHA" >> docker-push-backend.log 2>&1 || { cat docker-push-backend.log; exit 1; }
+
+          docker push "$FRONTEND_IMAGE_BUILD" > docker-push-frontend.log 2>&1 || { cat docker-push-frontend.log; exit 1; }
+          docker push "$FRONTEND_IMAGE_SHA" >> docker-push-frontend.log 2>&1 || { cat docker-push-frontend.log; exit 1; }
+
+          if [ -n "${RELEASE_TAG_NORMALIZED:-}" ]; then
+            docker push "$BACKEND_IMAGE_RELEASE" >> docker-push-backend.log 2>&1 || { cat docker-push-backend.log; exit 1; }
+            docker push "$FRONTEND_IMAGE_RELEASE" >> docker-push-frontend.log 2>&1 || { cat docker-push-frontend.log; exit 1; }
+          fi
+        '''
+      }
+    }
+
+    stage('Trivy Nexus Image Scan') {
+      steps {
+        withCredentials([
+          usernamePassword(
+            credentialsId: params.NEXUS_DOCKER_CREDENTIALS_ID,
+            usernameVariable: 'NEXUS_DOCKER_USER',
+            passwordVariable: 'NEXUS_DOCKER_PASSWORD'
+          )
+        ]) {
+          sh '''
+            set -eu
+
+            trivy image --image-src remote --insecure \
+              --username "$NEXUS_DOCKER_USER" \
+              --password "$NEXUS_DOCKER_PASSWORD" \
+              --ignore-unfixed \
+              --severity "$TRIVY_SEVERITY" \
+              --format json \
+              --output trivy-backend-image-report.json \
+              --exit-code 1 \
+              "$BACKEND_IMAGE_SCAN" > trivy-backend-image.log 2>&1 || { cat trivy-backend-image.log; exit 1; }
+
+            trivy image --image-src remote --insecure \
+              --username "$NEXUS_DOCKER_USER" \
+              --password "$NEXUS_DOCKER_PASSWORD" \
+              --ignore-unfixed \
+              --severity "$TRIVY_SEVERITY" \
+              --format json \
+              --output trivy-frontend-image-report.json \
+              --exit-code 1 \
+              "$FRONTEND_IMAGE_SCAN" > trivy-frontend-image.log 2>&1 || { cat trivy-frontend-image.log; exit 1; }
+
+            trivy image --image-src remote --insecure \
+              --username "$NEXUS_DOCKER_USER" \
+              --password "$NEXUS_DOCKER_PASSWORD" \
+              --format cyclonedx \
+              --output sbom-backend.cdx.json \
+              "$BACKEND_IMAGE_SCAN" > trivy-backend-sbom.log 2>&1 || { cat trivy-backend-sbom.log; exit 1; }
+
+            trivy image --image-src remote --insecure \
+              --username "$NEXUS_DOCKER_USER" \
+              --password "$NEXUS_DOCKER_PASSWORD" \
+              --format cyclonedx \
+              --output sbom-frontend.cdx.json \
+              "$FRONTEND_IMAGE_SCAN" > trivy-frontend-sbom.log 2>&1 || { cat trivy-frontend-sbom.log; exit 1; }
+          '''
+        }
+      }
+    }
+
+    stage('Upload Reports to Nexus Raw') {
+      when {
+        expression { return params.UPLOAD_SECURITY_REPORTS_TO_NEXUS }
+      }
+      steps {
+        withCredentials([
+          usernamePassword(
+            credentialsId: params.NEXUS_DOCKER_CREDENTIALS_ID,
+            usernameVariable: 'NEXUS_DOCKER_USER',
+            passwordVariable: 'NEXUS_DOCKER_PASSWORD'
+          )
+        ]) {
+          sh '''
+            set -eu
+            base_url="${NEXUS_RAW_REPORT_URL%/}/build-${BUILD_NUMBER}"
+            find . -maxdepth 1 \\( -name "*.log" -o -name "*.json" -o -name "*.cdx.json" \\) -type f | while read -r file; do
+              name="$(basename "$file")"
+              curl -fsS -u "$NEXUS_DOCKER_USER:$NEXUS_DOCKER_PASSWORD" \
+                --upload-file "$file" \
+                "$base_url/$name"
+            done
+          '''
+        }
+      }
+    }
   }
 
   post {
     always {
-      archiveArtifacts artifacts: '*.log', allowEmptyArchive: true
+      archiveArtifacts artifacts: '*.log,*.json,*.cdx.json', allowEmptyArchive: true
       sh 'rm -f attendance/.npmrc'
+      sh 'rm -rf "$WORKSPACE/.docker"'
     }
     success {
-      echo 'Phase 3 CI completed: dependencies installed through Nexus, frontend lint passed, backend/frontend builds passed.'
+      echo 'Phase 4 CI completed: code passed quality checks, DevSecOps scans passed, Docker images were pushed to Nexus, and pushed images were scanned.'
     }
     failure {
-      echo 'Phase 3 CI failed. Check archived npm/build/lint logs for the failing quality gate.'
+      echo 'Phase 4 CI failed. Check archived logs and reports for the failed quality, security, build, push, or image scan gate.'
     }
   }
 }
