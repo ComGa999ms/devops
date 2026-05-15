@@ -519,6 +519,14 @@ Expected successful stages:
 17. Optional Upload Reports to Nexus Raw.
 18. Declarative Post Actions.
 
+If the Trivy Nexus image scan fails due to base image vulnerabilities and you need a temporary local lab bypass, set:
+
+```text
+SKIP_TRIVY_IMAGE_SCAN=true
+```
+
+This skips only the remote image scan stage and keeps the filesystem scan enabled.
+
 ### 11. Check Jenkins Archived Artifacts
 
 Open the finished Jenkins build, then check archived artifacts.

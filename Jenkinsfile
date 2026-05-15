@@ -58,6 +58,11 @@ pipeline {
       defaultValue: false,
       description: 'Upload logs and JSON reports to Nexus raw-hosted after the pipeline.'
     )
+    booleanParam(
+      name: 'SKIP_TRIVY_IMAGE_SCAN',
+      defaultValue: false,
+      description: 'Temporarily skip Trivy image scan (local lab only).'
+    )
     string(
       name: 'NEXUS_RAW_REPORT_URL',
       defaultValue: 'http://host.docker.internal:8081/repository/raw-hosted/attendance',
@@ -286,7 +291,7 @@ EOF
 
           docker build --pull \
             --build-arg NODE_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/node:22-alpine" \
-            --build-arg NGINX_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/nginx:1.27-alpine" \
+            --build-arg NGINX_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/nginx:1.27-alpine3.23" \
             --label "org.opencontainers.image.revision=$GIT_COMMIT_SHORT" \
             --label "org.opencontainers.image.source=${GIT_URL:-unknown}" \
             -f "$APP_DIR/frontend/Dockerfile" \
@@ -323,6 +328,9 @@ EOF
     }
 
     stage('Trivy Nexus Image Scan') {
+      when {
+        expression { return !params.SKIP_TRIVY_IMAGE_SCAN }
+      }
       steps {
         withCredentials([
           usernamePassword(
