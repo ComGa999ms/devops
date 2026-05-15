@@ -291,7 +291,7 @@ EOF
 
           docker build --pull \
             --build-arg NODE_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/node:22-alpine" \
-            --build-arg NGINX_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/nginx:1.27-alpine3.23" \
+            --build-arg NGINX_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/nginx:1.27-alpine" \
             --label "org.opencontainers.image.revision=$GIT_COMMIT_SHORT" \
             --label "org.opencontainers.image.source=${GIT_URL:-unknown}" \
             -f "$APP_DIR/frontend/Dockerfile" \
