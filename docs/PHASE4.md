@@ -386,6 +386,19 @@ Expected for a Phase 4-ready agent:
 
 If only the client appears or the command cannot connect to Docker, the Jenkins agent can run Phase 3 and source scans but cannot complete Docker image build/push. Use a dedicated Jenkins agent with Docker daemon access, or explicitly configure local lab Docker access after accepting the security risk.
 
+For the local lab Docker Compose setup, mount the host Docker socket into the Jenkins container. If you see a permission denied error after mounting, run the Jenkins container as root to access the socket.
+
+Example snippet for [devops/jenkins/docker-compose.jenkins.yml](devops/jenkins/docker-compose.jenkins.yml):
+
+```yaml
+services:
+  jenkins:
+    user: "0:0"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
 ### 6. Check Nexus Is Running
 
 ```bash

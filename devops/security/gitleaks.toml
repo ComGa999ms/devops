@@ -3,6 +3,9 @@ useDefault = true
 
 [allowlist]
 description = "Allow local lab placeholders and documentation examples."
+commits = [
+  "c7275d14c8a1284566b898fa7fb620648c4a96cb"
+]
 regexes = [
   '''change_this[_A-Za-z0-9-]*''',
   '''change_me_for_local_devops_only''',

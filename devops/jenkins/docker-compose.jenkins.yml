@@ -2,6 +2,7 @@ name: attendance-devops-jenkins
 
 services:
   jenkins:
+    user: "0:0"
     build:
       context: ../..
       dockerfile: devops/jenkins/Dockerfile
@@ -12,6 +13,7 @@ services:
       JAVA_OPTS: "-Djenkins.install.runSetupWizard=true"
     volumes:
       - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
