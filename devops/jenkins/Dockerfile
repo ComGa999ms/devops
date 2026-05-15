@@ -4,6 +4,7 @@ USER root
 
 ARG GITLEAKS_VERSION=8.24.2
 ARG TRIVY_VERSION=0.70.0
+ARG BUILDX_VERSION=0.16.2
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl docker-cli git gnupg python3 python3-pip python3-venv tar \
@@ -14,6 +15,14 @@ RUN apt-get update \
   && docker --version \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
+
+RUN arch="$(dpkg --print-architecture)" \
+  && case "${arch}" in amd64) buildx_arch="amd64" ;; arm64) buildx_arch="arm64" ;; *) echo "Unsupported architecture: ${arch}" >&2; exit 1 ;; esac \
+  && mkdir -p /usr/local/lib/docker/cli-plugins \
+  && curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-buildx \
+    "https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/buildx-v${BUILDX_VERSION}.linux-${buildx_arch}" \
+  && chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx \
+  && docker buildx version
 
 RUN python3 -m venv /opt/semgrep \
   && /opt/semgrep/bin/pip install --no-cache-dir --upgrade pip semgrep \

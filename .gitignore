@@ -8,3 +8,4 @@ devops/jenkins/jenkins-home/
 # Local OS/editor noise
 .DS_Store
 *.log
+reports/
