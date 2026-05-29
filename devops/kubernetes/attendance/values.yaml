@@ -1,0 +1,107 @@
+fullnameOverride: attendance
+
+namespace:
+  create: false
+  name: attendance
+
+imagePullSecrets:
+  - name: nexus-regcred
+
+backend:
+  replicaCount: 2
+  image:
+    repository: nexus.local:8082/attendance/backend
+    tag: build-42
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 5000
+  config:
+    port: "5000"
+    nodeEnv: production
+    jwtExpiresIn: 7d
+    frontendUrl: http://attendance.local
+  secret:
+    create: false
+    name: attendance-backend-secret
+    keys:
+      databaseUrl: DATABASE_URL
+      directUrl: DIRECT_URL
+      jwtSecret: JWT_SECRET
+      geminiApiKey: GEMINI_API_KEY
+    data:
+      databaseUrl: ""
+      directUrl: ""
+      jwtSecret: ""
+      geminiApiKey: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  readinessProbe:
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  livenessProbe:
+    initialDelaySeconds: 30
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: nexus.local:8082/attendance/frontend
+    tag: build-42
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 80
+  config:
+    backendUpstream: http://attendance-backend:5000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  livenessProbe:
+    initialDelaySeconds: 20
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+migration:
+  enabled: true
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-failed
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: attendance.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

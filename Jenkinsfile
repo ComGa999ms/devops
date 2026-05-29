@@ -68,6 +68,46 @@ pipeline {
       defaultValue: 'http://host.docker.internal:8081/repository/raw-hosted/attendance',
       description: 'Base URL for optional security report uploads.'
     )
+    booleanParam(
+      name: 'ENABLE_GITOPS_UPDATE',
+      defaultValue: false,
+      description: 'After images pass scans, commit the approved image tag to the GitOps Helm values file.'
+    )
+    string(
+      name: 'GITOPS_REPO_URL',
+      defaultValue: 'https://github.com/nhnamp/devops-system.git',
+      description: 'HTTPS GitOps repository URL that Jenkins can clone and push to.'
+    )
+    string(
+      name: 'GITOPS_BRANCH',
+      defaultValue: 'main',
+      description: 'GitOps branch updated by Jenkins.'
+    )
+    string(
+      name: 'GITOPS_VALUES_FILE',
+      defaultValue: 'devops/kubernetes/attendance/values.gitops.yaml',
+      description: 'Helm values file containing frontend and backend image tags.'
+    )
+    string(
+      name: 'GITOPS_IMAGE_REGISTRY',
+      defaultValue: 'host.docker.internal:8082',
+      description: 'Nexus Docker registry host as seen by Kubernetes nodes.'
+    )
+    string(
+      name: 'GITOPS_CREDENTIALS_ID',
+      defaultValue: 'gitops-repo-credentials',
+      description: 'Jenkins username/password credential with push access to the GitOps repository.'
+    )
+    string(
+      name: 'GITOPS_COMMIT_USER_NAME',
+      defaultValue: 'jenkins',
+      description: 'Git author name for GitOps image tag commits.'
+    )
+    string(
+      name: 'GITOPS_COMMIT_USER_EMAIL',
+      defaultValue: 'jenkins@example.local',
+      description: 'Git author email for GitOps image tag commits.'
+    )
   }
 
   environment {
@@ -380,6 +420,106 @@ EOF
       }
     }
 
+    stage('Update GitOps Image Tags') {
+      when {
+        expression { return params.ENABLE_GITOPS_UPDATE && !params.SKIP_TRIVY_IMAGE_SCAN }
+      }
+      steps {
+        withCredentials([
+          usernamePassword(
+            credentialsId: params.GITOPS_CREDENTIALS_ID,
+            usernameVariable: 'GITOPS_USER',
+            passwordVariable: 'GITOPS_TOKEN'
+          )
+        ]) {
+          sh '''
+            set +x
+            set -eu
+
+            case "$GITOPS_REPO_URL" in
+              https://*)
+                auth_repo_url="https://${GITOPS_USER}:${GITOPS_TOKEN}@${GITOPS_REPO_URL#https://}"
+                ;;
+              http://*)
+                auth_repo_url="http://${GITOPS_USER}:${GITOPS_TOKEN}@${GITOPS_REPO_URL#http://}"
+                ;;
+              *)
+                echo "GITOPS_REPO_URL must be an HTTP(S) URL for username/password credentials."
+                exit 1
+                ;;
+            esac
+
+            rm -rf gitops-work
+            git clone --branch "$GITOPS_BRANCH" "$auth_repo_url" gitops-work > gitops-update.log 2>&1 || { cat gitops-update.log; exit 1; }
+            cd gitops-work
+            test -f "$GITOPS_VALUES_FILE"
+
+            node <<'NODE'
+const fs = require('fs');
+
+const file = process.env.GITOPS_VALUES_FILE;
+const registry = process.env.GITOPS_IMAGE_REGISTRY.replace(/\\/$/, '');
+const tag = process.env.IMAGE_TAG_BUILD;
+
+const repositories = {
+  backend: `${registry}/attendance/backend`,
+  frontend: `${registry}/attendance/frontend`,
+};
+
+const lines = fs.readFileSync(file, 'utf8').split('\\n');
+let section = '';
+let inImage = false;
+
+for (let i = 0; i < lines.length; i += 1) {
+  const line = lines[i];
+  const topLevel = line.match(/^([A-Za-z0-9_-]+):\\s*$/);
+  if (topLevel) {
+    section = topLevel[1];
+    inImage = false;
+    continue;
+  }
+
+  if (/^  image:\\s*$/.test(line) && repositories[section]) {
+    inImage = true;
+    continue;
+  }
+
+  if (inImage && /^  [A-Za-z0-9_-]+:/.test(line)) {
+    inImage = false;
+  }
+
+  if (inImage && repositories[section] && /^    repository:/.test(line)) {
+    lines[i] = `    repository: ${repositories[section]}`;
+  }
+
+  if (inImage && repositories[section] && /^    tag:/.test(line)) {
+    lines[i] = `    tag: ${tag}`;
+  }
+}
+
+fs.writeFileSync(file, `${lines.join('\\n').replace(/\\n*$/, '')}\\n`);
+NODE
+
+            git config user.name "$GITOPS_COMMIT_USER_NAME"
+            git config user.email "$GITOPS_COMMIT_USER_EMAIL"
+
+            if git diff --quiet -- "$GITOPS_VALUES_FILE"; then
+              echo "GitOps values already point to ${IMAGE_TAG_BUILD}."
+              cd ..
+              rm -rf gitops-work
+              exit 0
+            fi
+
+            git add "$GITOPS_VALUES_FILE"
+            git commit -m "chore(gitops): deploy attendance ${IMAGE_TAG_BUILD}" >> ../gitops-update.log 2>&1 || { cat ../gitops-update.log; exit 1; }
+            git push origin "$GITOPS_BRANCH" >> ../gitops-update.log 2>&1 || { cat ../gitops-update.log; exit 1; }
+            cd ..
+            rm -rf gitops-work
+          '''
+        }
+      }
+    }
+
     stage('Upload Reports to Nexus Raw') {
       when {
         expression { return params.UPLOAD_SECURITY_REPORTS_TO_NEXUS }
@@ -414,7 +554,7 @@ EOF
       sh 'rm -rf "$WORKSPACE/.docker"'
     }
     success {
-      echo 'Phase 4 CI completed: code passed quality checks, DevSecOps scans passed, Docker images were pushed to Nexus, and pushed images were scanned.'
+      echo 'Pipeline completed: code passed quality checks, DevSecOps scans passed, Docker images were pushed to Nexus, pushed images were scanned, and GitOps was updated when enabled.'
     }
     failure {
       echo 'Phase 4 CI failed. Check archived logs and reports for the failed quality, security, build, push, or image scan gate.'

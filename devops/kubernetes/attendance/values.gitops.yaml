@@ -1,0 +1,29 @@
+namespace:
+  create: false
+  name: attendance
+
+imagePullSecrets:
+  - name: nexus-regcred
+
+backend:
+  image:
+    repository: host.docker.internal:8082/attendance/backend
+    tag: build-11
+  config:
+    frontendUrl: http://attendance.local
+  secret:
+    create: false
+    name: attendance-backend-secret
+
+frontend:
+  image:
+    repository: host.docker.internal:8082/attendance/frontend
+    tag: build-11
+  config:
+    backendUpstream: http://attendance-backend:5000
+
+migration:
+  enabled: true
+
+ingress:
+  enabled: false

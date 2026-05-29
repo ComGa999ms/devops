@@ -1,0 +1,24 @@
+Attendance has been rendered for namespace {{ .Values.namespace.name }}.
+
+Required secrets before install:
+
+  kubectl -n {{ .Values.namespace.name }} create secret docker-registry nexus-regcred \
+    --docker-server=<nexus-docker-host>:8082 \
+    --docker-username=k8s-puller \
+    --docker-password=<nexus-k8s-password>
+
+  kubectl -n {{ .Values.namespace.name }} create secret generic {{ .Values.backend.secret.name }} \
+    --from-literal=DATABASE_URL='postgresql://attendance:<password>@<postgres-host>:5432/attendance?schema=public' \
+    --from-literal=DIRECT_URL='postgresql://attendance:<password>@<postgres-host>:5432/attendance?schema=public' \
+    --from-literal=JWT_SECRET='<strong-jwt-secret>' \
+    --from-literal=GEMINI_API_KEY='<gemini-api-key-or-empty>'
+
+Check rollout:
+
+  kubectl -n {{ .Values.namespace.name }} get jobs,pods,svc
+  kubectl -n {{ .Values.namespace.name }} rollout status deployment/{{ include "attendance.backendName" . }}
+  kubectl -n {{ .Values.namespace.name }} rollout status deployment/{{ include "attendance.frontendName" . }}
+
+Local access without Ingress:
+
+  kubectl -n {{ .Values.namespace.name }} port-forward svc/{{ include "attendance.frontendName" . }} 8080:80

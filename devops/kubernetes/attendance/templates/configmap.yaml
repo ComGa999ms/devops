@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "attendance.configName" . }}
+  namespace: {{ .Values.namespace.name | quote }}
+  labels:
+    {{- include "attendance.labels" . | nindent 4 }}
+data:
+  PORT: {{ .Values.backend.config.port | quote }}
+  NODE_ENV: {{ .Values.backend.config.nodeEnv | quote }}
+  JWT_EXPIRES_IN: {{ .Values.backend.config.jwtExpiresIn | quote }}
+  FRONTEND_URL: {{ .Values.backend.config.frontendUrl | quote }}
+  BACKEND_UPSTREAM: {{ .Values.frontend.config.backendUpstream | quote }}

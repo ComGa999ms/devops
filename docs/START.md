@@ -5,6 +5,8 @@ This guide explains how to start the NT132 DevOps lab after the computer is turn
 - Attendance application with Docker Compose.
 - Nexus Repository Manager.
 - Jenkins CI pipeline.
+- Kubernetes Helm deployment packaging.
+- Argo CD GitOps delivery.
 
 Run all commands from the project root unless a step says otherwise:
 
@@ -323,7 +325,98 @@ Unable to authenticate, need: BASIC realm="Sonatype Nexus Repository Manager"
 
 Fix it by enabling npm auth and using `nexus-npm-credentials`.
 
-## 12. Useful Daily Health Checks
+## 12. Deploy Attendance to Kubernetes With Helm
+
+Phase 5 adds a Helm chart at:
+
+```text
+devops/kubernetes/attendance
+```
+
+Before deploying, Jenkins Phase 4 should have pushed frontend and backend images to Nexus `docker-hosted`.
+
+Create the namespace and required secrets:
+
+```bash
+kubectl create namespace attendance
+
+kubectl -n attendance create secret docker-registry nexus-regcred \
+  --docker-server=host.docker.internal:8082 \
+  --docker-username=k8s-puller \
+  --docker-password='<NEXUS_K8S_PASSWORD>'
+
+kubectl -n attendance create secret generic attendance-backend-secret \
+  --from-literal=DATABASE_URL='postgresql://attendance:<password>@<postgres-host>:5432/attendance?schema=public' \
+  --from-literal=DIRECT_URL='postgresql://attendance:<password>@<postgres-host>:5432/attendance?schema=public' \
+  --from-literal=JWT_SECRET='<strong-jwt-secret>' \
+  --from-literal=GEMINI_API_KEY='<gemini-api-key-or-empty>'
+```
+
+Install or upgrade with a real image tag from Nexus:
+
+```bash
+helm upgrade --install attendance devops/kubernetes/attendance \
+  --namespace attendance \
+  --set backend.image.repository=host.docker.internal:8082/attendance/backend \
+  --set frontend.image.repository=host.docker.internal:8082/attendance/frontend \
+  --set backend.image.tag=build-11 \
+  --set frontend.image.tag=build-11
+```
+
+Check the rollout:
+
+```bash
+kubectl -n attendance get jobs,pods,svc
+kubectl -n attendance rollout status deployment/attendance-backend
+kubectl -n attendance rollout status deployment/attendance-frontend
+```
+
+For detailed validation and troubleshooting, see `docs/PHASE5.md`.
+
+## 13. Start Argo CD GitOps Delivery
+
+Phase 6 adds Argo CD configuration at:
+
+```text
+devops/argocd/
+```
+
+Install Argo CD:
+
+```bash
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+```
+
+Wait for core Argo CD workloads:
+
+```bash
+kubectl -n argocd rollout status deployment/argocd-server
+kubectl -n argocd rollout status deployment/argocd-repo-server
+kubectl -n argocd rollout status statefulset/argocd-application-controller
+```
+
+Apply the attendance Argo CD Application after repository access is configured:
+
+```bash
+kubectl apply -f devops/argocd/attendance-application.yaml
+```
+
+The Application uses:
+
+```text
+devops/kubernetes/attendance/values.gitops.yaml
+```
+
+Jenkins can update this file after successful image scans when:
+
+```text
+ENABLE_GITOPS_UPDATE=true
+```
+
+For detailed setup, Jenkins parameters, sync, and rollback procedures, see `docs/PHASE6.md`.
+
+## 14. Useful Daily Health Checks
 
 Show all current lab containers:
 
@@ -355,7 +448,7 @@ Check Jenkins:
 curl -I http://localhost:8085
 ```
 
-## 13. Stop the Project
+## 15. Stop the Project
 
 Stop the attendance app:
 
@@ -378,7 +471,7 @@ docker compose --env-file devops/nexus/.env \
 
 These commands stop containers but keep Docker volumes, so PostgreSQL data, Nexus data, and Jenkins data remain available next time.
 
-## 14. Full Restart Sequence
+## 16. Full Restart Sequence
 
 Use this sequence when the computer has just turned on:
 
@@ -406,7 +499,7 @@ Then open:
 - Nexus: `http://localhost:8081`
 - Jenkins: `http://localhost:8085`
 
-## 15. Common Problems
+## 17. Common Problems
 
 ### Docker Commands Fail After Boot
 

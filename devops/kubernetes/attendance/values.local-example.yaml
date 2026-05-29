@@ -1,0 +1,19 @@
+backend:
+  image:
+    repository: host.docker.internal:8082/attendance/backend
+    tag: build-11
+  config:
+    frontendUrl: http://attendance.local
+
+frontend:
+  image:
+    repository: host.docker.internal:8082/attendance/frontend
+    tag: build-11
+
+ingress:
+  enabled: true
+  hosts:
+    - host: attendance.local
+      paths:
+        - path: /
+          pathType: Prefix

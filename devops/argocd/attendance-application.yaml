@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: attendance
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: attendance
+    app.kubernetes.io/part-of: nt132-devops-system
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:nhnamp/devops-system.git
+    targetRevision: main
+    path: devops/kubernetes/attendance
+    helm:
+      valueFiles:
+        - values.gitops.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: attendance
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
