@@ -130,6 +130,18 @@ pipeline {
       }
     }
 
+    stage('Skip CI Commits') {
+      steps {
+        script {
+          def commitMessage = sh(script: 'git log -1 --pretty=%B', returnStdout: true).trim()
+          if (commitMessage.contains('[skip ci]') || commitMessage.contains('[ci skip]')) {
+            currentBuild.result = 'NOT_BUILT'
+            error('Skipping CI because commit message contains [skip ci] or [ci skip].')
+          }
+        }
+      }
+    }
+
     stage('Verify Agent Tools') {
       steps {
         sh '''
@@ -529,7 +541,7 @@ NODE
             fi
 
             git add "$GITOPS_VALUES_FILE"
-            git commit -m "chore(gitops): deploy attendance ${IMAGE_TAG_BUILD}" >> ../gitops-update.log 2>&1 || { cat ../gitops-update.log; exit 1; }
+            git commit -m "chore(gitops): deploy attendance ${IMAGE_TAG_BUILD} [skip ci]" >> ../gitops-update.log 2>&1 || { cat ../gitops-update.log; exit 1; }
             git push origin "$GITOPS_BRANCH" >> ../gitops-update.log 2>&1 || { cat ../gitops-update.log; exit 1; }
             cd ..
             rm -rf gitops-work
