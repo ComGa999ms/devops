@@ -8,7 +8,7 @@ imagePullSecrets:
 backend:
   image:
     repository: host.docker.internal:8082/attendance/backend
-    tag: build-7
+    tag: build-9
   config:
     frontendUrl: http://attendance.local
   secret:
@@ -18,7 +18,7 @@ backend:
 frontend:
   image:
     repository: host.docker.internal:8082/attendance/frontend
-    tag: build-7
+    tag: build-9
   config:
     backendUpstream: http://attendance-backend:5000
 
