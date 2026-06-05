@@ -70,7 +70,7 @@ pipeline {
     )
     booleanParam(
       name: 'ENABLE_GITOPS_UPDATE',
-      defaultValue: false,
+      defaultValue: true,
       description: 'After images pass scans, commit the approved image tag to the GitOps Helm values file.'
     )
     string(
