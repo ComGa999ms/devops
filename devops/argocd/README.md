@@ -33,17 +33,10 @@ kubectl -n argocd get secret argocd-initial-admin-secret \
 The Application manifest points to:
 
 ```text
-git@github.com:nhnamp/devops-system.git
+https://github.com/nhnamp/devops-system.git
 ```
 
 If the repository is private, add repository credentials in Argo CD before applying the Application. Use the UI or CLI.
-
-CLI example:
-
-```bash
-argocd repo add git@github.com:nhnamp/devops-system.git \
-  --ssh-private-key-path ~/.ssh/id_ed25519
-```
 
 For HTTPS token access:
 
@@ -95,10 +88,10 @@ Jenkins updates only these fields after a successful build, push, and image scan
 backend:
   image:
     repository: host.docker.internal:8082/attendance/backend
-    tag: build-11
+    tag: build-7
 
 frontend:
   image:
     repository: host.docker.internal:8082/attendance/frontend
-    tag: build-11
+    tag: build-7
 ```

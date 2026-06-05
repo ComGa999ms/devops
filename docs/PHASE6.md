@@ -43,12 +43,12 @@ The values file keeps the fields Jenkins must update simple and predictable:
 backend:
   image:
     repository: host.docker.internal:8082/attendance/backend
-    tag: build-11
+    tag: build-7
 
 frontend:
   image:
     repository: host.docker.internal:8082/attendance/frontend
-    tag: build-11
+    tag: build-7
 ```
 
 For the current Minikube lab, `host.docker.internal:8082` is used because the Minikube node can resolve it and Nexus returns `401 Unauthorized` for `/v2/`, proving the registry is reachable.
@@ -65,7 +65,7 @@ It points to:
 
 | Field | Value |
 | --- | --- |
-| Repository | `git@github.com:nhnamp/devops-system.git` |
+| Repository | `https://github.com/nhnamp/devops-system.git` |
 | Target revision | `main` |
 | Chart path | `devops/kubernetes/attendance` |
 | Helm values | `values.gitops.yaml` |
@@ -187,13 +187,6 @@ Password: value from argocd-initial-admin-secret
 ### 3. Configure Repository Access
 
 For a private repository, add repository credentials in Argo CD.
-
-SSH example:
-
-```bash
-argocd repo add git@github.com:nhnamp/devops-system.git \
-  --ssh-private-key-path ~/.ssh/id_ed25519
-```
 
 HTTPS token example:
 
@@ -318,18 +311,18 @@ Option 2: manually edit `values.gitops.yaml` back to a previous known-good tag:
 ```yaml
 backend:
   image:
-    tag: build-11
+    tag: build-7
 
 frontend:
   image:
-    tag: build-11
+    tag: build-7
 ```
 
 Then commit and push:
 
 ```bash
 git add devops/kubernetes/attendance/values.gitops.yaml
-git commit -m "chore(gitops): rollback attendance to build-11"
+git commit -m "chore(gitops): rollback attendance to build-7"
 git push origin main
 ```
 
