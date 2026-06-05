@@ -1,4 +1,4 @@
-name: attendance-devops-nexus
+name: devops-nexus
 
 services:
   nexus:

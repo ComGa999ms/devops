@@ -1,4 +1,4 @@
-name: attendance-devops-phase1
+name: devops-application
 
 services:
   postgres:
