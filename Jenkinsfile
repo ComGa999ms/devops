@@ -80,7 +80,7 @@ pipeline {
     )
     string(
       name: 'GITOPS_BRANCH',
-      defaultValue: 'main',
+      defaultValue: 'nam',
       description: 'GitOps branch updated by Jenkins.'
     )
     string(
