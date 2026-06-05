@@ -15,6 +15,8 @@ COPY frontend frontend
 RUN npm run build --workspace frontend
 
 FROM ${NGINX_IMAGE} AS runtime
+RUN apk upgrade --no-cache openssl libcrypto3 libssl3
+
 ENV BACKEND_UPSTREAM=http://backend:5000
 
 COPY frontend/nginx.conf.template /etc/nginx/templates/default.conf.template
