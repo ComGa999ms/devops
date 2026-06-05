@@ -66,7 +66,7 @@ It points to:
 | Field | Value |
 | --- | --- |
 | Repository | `https://github.com/nhnamp/devops-system.git` |
-| Target revision | `main` |
+| Target revision | `nam` |
 | Chart path | `devops/kubernetes/attendance` |
 | Helm values | `values.gitops.yaml` |
 | Destination namespace | `attendance` |
@@ -117,7 +117,7 @@ build-<Jenkins build number>
 | --- | --- | --- |
 | `ENABLE_GITOPS_UPDATE` | `false` | Enables the GitOps commit stage after image scans pass. |
 | `GITOPS_REPO_URL` | `https://github.com/nhnamp/devops-system.git` | HTTPS repository URL Jenkins can clone and push to. |
-| `GITOPS_BRANCH` | `main` | Branch containing the GitOps Helm values. |
+| `GITOPS_BRANCH` | `nam` | Branch containing the GitOps Helm values. |
 | `GITOPS_VALUES_FILE` | `devops/kubernetes/attendance/values.gitops.yaml` | Values file Jenkins updates. |
 | `GITOPS_IMAGE_REGISTRY` | `host.docker.internal:8082` | Registry host Kubernetes nodes use for image pulls. |
 | `GITOPS_CREDENTIALS_ID` | `gitops-repo-credentials` | Jenkins username/password credential with push access. |
@@ -259,7 +259,7 @@ After a successful Phase 4 build and scan, run Jenkins with:
 ENABLE_GITOPS_UPDATE=true
 SKIP_TRIVY_IMAGE_SCAN=false
 GITOPS_REPO_URL=https://github.com/nhnamp/devops-system.git
-GITOPS_BRANCH=main
+GITOPS_BRANCH=nam
 GITOPS_VALUES_FILE=devops/kubernetes/attendance/values.gitops.yaml
 GITOPS_IMAGE_REGISTRY=host.docker.internal:8082
 GITOPS_CREDENTIALS_ID=gitops-repo-credentials
@@ -303,7 +303,7 @@ Option 1: revert the GitOps commit:
 
 ```bash
 git revert <gitops-image-tag-commit>
-git push origin main
+git push origin nam
 ```
 
 Option 2: manually edit `values.gitops.yaml` back to a previous known-good tag:
@@ -323,7 +323,7 @@ Then commit and push:
 ```bash
 git add devops/kubernetes/attendance/values.gitops.yaml
 git commit -m "chore(gitops): rollback attendance to build-7"
-git push origin main
+git push origin nam
 ```
 
 Expected:
