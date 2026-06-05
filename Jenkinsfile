@@ -108,6 +108,11 @@ pipeline {
       defaultValue: 'jenkins@example.local',
       description: 'Git author email for GitOps image tag commits.'
     )
+    string(
+      name: 'IMAGE_PLATFORM',
+      defaultValue: 'linux/arm64',
+      description: 'Container image platform for Apple Silicon local lab'
+    )
   }
 
   environment {
@@ -256,6 +261,12 @@ ${registryAuthPath}:email=jenkins@example.local
           env.IMAGE_TAG_BUILD = "build-${env.BUILD_NUMBER}"
           env.IMAGE_TAG_SHA = env.GIT_COMMIT_SHORT
 
+          def imagePlatform = params.IMAGE_PLATFORM.trim()
+          if (!(imagePlatform ==~ /^linux\/(amd64|arm64)$/)) {
+            error('IMAGE_PLATFORM must be linux/amd64 or linux/arm64.')
+          }
+          env.IMAGE_PLATFORM_NORMALIZED = imagePlatform
+
           def releaseTag = params.RELEASE_TAG.trim()
           if (releaseTag && !(releaseTag ==~ /^[A-Za-z0-9_.-]+$/)) {
             error('RELEASE_TAG may only contain letters, numbers, underscore, dot, and dash.')
@@ -282,6 +293,7 @@ ${registryAuthPath}:email=jenkins@example.local
   "buildTag": "${env.IMAGE_TAG_BUILD}",
   "commitTag": "${env.IMAGE_TAG_SHA}",
   "releaseTag": "${releaseTag}",
+  "platform": "${env.IMAGE_PLATFORM_NORMALIZED}",
   "backendImage": "${env.BACKEND_IMAGE_BUILD}",
   "frontendImage": "${env.FRONTEND_IMAGE_BUILD}",
   "backendScanImage": "${env.BACKEND_IMAGE_SCAN}",
@@ -321,6 +333,7 @@ EOF
           export DOCKER_CONFIG="$WORKSPACE/.docker"
 
           docker build --pull \
+            --platform "$IMAGE_PLATFORM_NORMALIZED" \
             --build-arg NODE_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/node:22-alpine" \
             --label "org.opencontainers.image.revision=$GIT_COMMIT_SHORT" \
             --label "org.opencontainers.image.source=${GIT_URL:-unknown}" \
@@ -330,6 +343,7 @@ EOF
             "$APP_DIR" > docker-build-backend.log 2>&1 || { cat docker-build-backend.log; exit 1; }
 
           docker build --pull \
+            --platform "$IMAGE_PLATFORM_NORMALIZED" \
             --build-arg NODE_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/node:22-alpine" \
             --build-arg NGINX_IMAGE="$NEXUS_DOCKER_PROXY_REGISTRY/library/nginx:1.27-alpine" \
             --label "org.opencontainers.image.revision=$GIT_COMMIT_SHORT" \
@@ -383,6 +397,7 @@ EOF
             set -eu
 
             trivy image --image-src remote --insecure \
+              --platform "$IMAGE_PLATFORM_NORMALIZED" \
               --username "$NEXUS_DOCKER_USER" \
               --password "$NEXUS_DOCKER_PASSWORD" \
               --ignore-unfixed \
@@ -393,6 +408,7 @@ EOF
               "$BACKEND_IMAGE_SCAN" > trivy-backend-image.log 2>&1 || { cat trivy-backend-image.log; exit 1; }
 
             trivy image --image-src remote --insecure \
+              --platform "$IMAGE_PLATFORM_NORMALIZED" \
               --username "$NEXUS_DOCKER_USER" \
               --password "$NEXUS_DOCKER_PASSWORD" \
               --ignore-unfixed \
@@ -403,6 +419,7 @@ EOF
               "$FRONTEND_IMAGE_SCAN" > trivy-frontend-image.log 2>&1 || { cat trivy-frontend-image.log; exit 1; }
 
             trivy image --image-src remote --insecure \
+              --platform "$IMAGE_PLATFORM_NORMALIZED" \
               --username "$NEXUS_DOCKER_USER" \
               --password "$NEXUS_DOCKER_PASSWORD" \
               --format cyclonedx \
@@ -410,6 +427,7 @@ EOF
               "$BACKEND_IMAGE_SCAN" > trivy-backend-sbom.log 2>&1 || { cat trivy-backend-sbom.log; exit 1; }
 
             trivy image --image-src remote --insecure \
+              --platform "$IMAGE_PLATFORM_NORMALIZED" \
               --username "$NEXUS_DOCKER_USER" \
               --password "$NEXUS_DOCKER_PASSWORD" \
               --format cyclonedx \
