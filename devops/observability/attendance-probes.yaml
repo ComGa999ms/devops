@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: attendance-http-probes
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: attendance
+    app.kubernetes.io/part-of: nt132-devops-system
+spec:
+  interval: 30s
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.monitoring.svc.cluster.local:9115
+  targets:
+    staticConfig:
+      static:
+        - http://attendance-frontend.attendance.svc.cluster.local/
+        - http://attendance-frontend.attendance.svc.cluster.local/api/health
+        - http://host.docker.internal:8081/service/rest/v1/status
+        - http://host.docker.internal:8085/login
+      labels:
+        app: attendance
+        environment: local-lab
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: attendance-postgres-probe
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: attendance
+    app.kubernetes.io/part-of: nt132-devops-system
+spec:
+  interval: 30s
+  module: tcp_connect
+  prober:
+    url: blackbox-exporter.monitoring.svc.cluster.local:9115
+  targets:
+    staticConfig:
+      static:
+        - host.docker.internal:5432
+      labels:
+        app: attendance
+        component: postgres
+        environment: local-lab

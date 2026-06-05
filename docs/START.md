@@ -1,22 +1,29 @@
 # Start Guide
 
-This guide explains how to start the NT132 DevOps lab after the computer is turned on. It covers the current implemented phases:
+This guide explains how to restart and validate the NT132 DevOps lab on the current local setup.
 
-- Attendance application with Docker Compose.
-- Nexus Repository Manager.
-- Jenkins CI pipeline.
-- Kubernetes Helm deployment packaging.
-- Argo CD GitOps delivery.
+Current validated workflow:
 
-Run all commands from the project root unless a step says otherwise:
+- Branch: `nam`
+- Local runtime: Docker Desktop on macOS
+- Kubernetes: Minikube Docker driver
+- Container platform architecture: `linux/arm64` for Apple Silicon
+- Artifact registry: Nexus on `localhost:8081-8084`
+- Jenkins: `http://localhost:8085`
+- GitOps: Argo CD tracks branch `nam`
+- Monitoring: Prometheus, Grafana, Alertmanager, kube-state-metrics, node-exporter, and blackbox-exporter in namespace `monitoring`
+
+Run commands from the repository root:
 
 ```bash
-cd /home/phan-ban-nhat-nam/workspace/coding/nt132-project
+cd /Users/nhaatjnamphan/Workspace/coding/devops-system
 ```
 
 ## 1. Start Docker
 
-Open Docker Desktop or start the Docker service, then verify Docker is ready:
+Open Docker Desktop and wait until it is running.
+
+Check:
 
 ```bash
 docker version
@@ -27,73 +34,61 @@ docker ps
 Expected:
 
 - Docker commands return successfully.
-- `docker ps` shows a table, even if no containers are running.
+- `docker ps` prints a table.
 
-If Docker was just opened, wait until Docker Desktop says it is running before starting the stacks.
+## 2. Start Minikube
 
-## 2. Check Local Configuration Files
+Use an insecure registry entry for the local HTTP Nexus Docker registry:
 
-Nexus needs a local environment file:
+```bash
+minikube start --driver=docker \
+  --insecure-registry=host.docker.internal:8082
+```
+
+Check:
+
+```bash
+kubectl config current-context
+kubectl get nodes
+```
+
+Expected:
+
+- Context is `minikube`.
+- Node is `Ready`.
+
+## 3. Check Local Nexus Configuration
+
+Nexus uses a local env file:
 
 ```bash
 test -f devops/nexus/.env && echo "OK: Nexus .env exists"
 ```
 
-If it is missing, create it from the template:
+If missing:
 
 ```bash
 cp devops/nexus/.env.example devops/nexus/.env
 ```
 
-Then edit `devops/nexus/.env` and set:
+Set these values in `devops/nexus/.env`:
 
 - `NEXUS_ADMIN_PASSWORD`
-- `NEXUS_ACCEPT_EULA=true`, only if you accept the Sonatype Nexus Repository Community Edition EULA.
+- `NEXUS_ACCEPT_EULA=true`, only after accepting the Nexus Community Edition EULA
 - `NEXUS_JENKINS_PASSWORD`
 - `NEXUS_K8S_PASSWORD`
 - `NEXUS_DEVELOPER_PASSWORD`
 
-Important: `NEXUS_ADMIN_PASSWORD` does not automatically set the Nexus UI password when the container starts. Nexus creates the first admin password inside `/nexus-data/admin.password`. Use that generated password for the first UI login, then update `devops/nexus/.env` so `NEXUS_ADMIN_PASSWORD` matches the current real admin password.
+Do not commit `devops/nexus/.env`.
 
-Do not commit `devops/nexus/.env`; it contains local secrets.
-
-## 3. Start Nexus
-
-Start Nexus first because Jenkins uses it for npm dependency caching:
+## 4. Start Nexus
 
 ```bash
 docker compose --env-file devops/nexus/.env \
   -f devops/nexus/docker-compose.nexus.yml up -d
 ```
 
-Check status:
-
-```bash
-docker compose --env-file devops/nexus/.env \
-  -f devops/nexus/docker-compose.nexus.yml ps
-```
-
-Open Nexus:
-
-```text
-http://localhost:8081
-```
-
-Expected ports:
-
-| Service | URL or Address |
-| --- | --- |
-| Nexus UI/API | `http://localhost:8081` |
-| npm group | `http://localhost:8081/repository/npm-group/` |
-| Docker hosted | `localhost:8082` |
-| Docker proxy | `localhost:8083` |
-| Docker group | `localhost:8084` |
-
-## 4. Wait Until Nexus Is Ready
-
-Nexus can take one or two minutes after boot.
-
-Check readiness:
+Wait for readiness:
 
 ```bash
 curl -fsS http://localhost:8081/service/rest/v1/status
@@ -105,52 +100,24 @@ Expected:
 {"state":"STARTED",...}
 ```
 
-If the request fails, wait and retry.
-
-## 5. Bootstrap Nexus If Needed
-
-Normally, after the first successful setup, Nexus data stays in the Docker volume and you do not need to bootstrap every morning.
-
-For a first-time login, read the generated admin password:
+If the Nexus volume was recreated, bootstrap it:
 
 ```bash
-docker compose --env-file devops/nexus/.env \
-  -f devops/nexus/docker-compose.nexus.yml \
-  exec nexus cat /nexus-data/admin.password
-```
-
-Login at `http://localhost:8081` with:
-
-```text
-Username: admin
-Password: value printed from /nexus-data/admin.password
-```
-
-If Nexus asks you to change the password after login, put the new password into `devops/nexus/.env` as `NEXUS_ADMIN_PASSWORD`. If you do not change it yet, put the generated password into `NEXUS_ADMIN_PASSWORD` before running the bootstrap script.
-
-Run the bootstrap script when:
-
-- This is the first setup.
-- The Nexus volume was deleted.
-- Repositories, users, roles, or Docker realm settings are missing.
-
-Run:
-
-```bash
-chmod +x devops/nexus/bootstrap-nexus.sh
 devops/nexus/bootstrap-nexus.sh
 ```
 
-Expected:
+Expected ports:
 
-- Repositories exist or are created.
-- Roles exist or are created.
-- Users `jenkins`, `k8s-puller`, and `developer-reader` exist or are created.
-- Docker Bearer Token Realm is active.
+| Service | URL or address |
+| --- | --- |
+| Nexus UI/API | `http://localhost:8081` |
+| Docker hosted | `localhost:8082` |
+| Docker proxy | `localhost:8083` |
+| Docker group | `localhost:8084` |
 
-## 6. Verify Nexus npm Access
+## 5. Verify Nexus Access
 
-Use the developer-reader account:
+Npm group:
 
 ```bash
 curl -fsS \
@@ -159,82 +126,68 @@ curl -fsS \
   | head -c 300
 ```
 
-Expected:
-
-- JSON package metadata is printed.
-- No `401 Unauthorized`.
-- No `403 Forbidden`.
-
-## 7. Start the Attendance Application
-
-Start the application stack:
+Docker registry from Minikube:
 
 ```bash
-docker compose -f attendance/docker-compose.devops.yml up -d --build
-```
-
-This starts:
-
-- PostgreSQL on `localhost:5432`.
-- Prisma migration job.
-- Backend API on `http://localhost:5000`.
-- Frontend on `http://localhost:8080`.
-
-Check status:
-
-```bash
-docker compose -f attendance/docker-compose.devops.yml ps
+minikube ssh -- curl -I http://host.docker.internal:8082/v2/
 ```
 
 Expected:
-
-- `postgres` is running and healthy.
-- `migrate` exited successfully with code `0`.
-- `backend` is running.
-- `frontend` is running.
-
-Open the app:
 
 ```text
-http://localhost:8080
+HTTP/1.1 401 Unauthorized
 ```
 
-Check the backend health endpoint:
+The `401` is correct because the registry requires authentication.
+
+## 6. Start PostgreSQL for Kubernetes Runtime
+
+Phase 5-8 use PostgreSQL from the Compose stack as an external database for Kubernetes.
 
 ```bash
-curl -fsS http://localhost:5000/api/health
+docker compose -f attendance/docker-compose.devops.yml up -d postgres
 ```
 
-## 8. Start Jenkins
+Check:
 
-Start Jenkins after Nexus is running:
+```bash
+docker compose -f attendance/docker-compose.devops.yml ps postgres
+```
+
+Expected:
+
+- `postgres` is `healthy`.
+
+Validate from Kubernetes:
+
+```bash
+kubectl -n attendance run pg-test --rm -it --restart=Never \
+  --image=postgres:16-alpine \
+  -- psql 'postgresql://attendance:attendance@host.docker.internal:5432/attendance' \
+  -c 'select current_user, current_database();'
+```
+
+Expected:
+
+```text
+attendance | attendance
+```
+
+If `localhost:5432` on macOS reaches another local PostgreSQL, stop that local service or keep using `host.docker.internal` from Kubernetes.
+
+## 7. Start Jenkins
 
 ```bash
 docker compose -f devops/jenkins/docker-compose.jenkins.yml up -d --build
 ```
 
-Check status:
-
-```bash
-docker compose -f devops/jenkins/docker-compose.jenkins.yml ps
-```
-
-Open Jenkins:
+Open:
 
 ```text
 http://localhost:8085
 ```
 
-If Jenkins asks for the first admin password:
-
-```bash
-docker compose -f devops/jenkins/docker-compose.jenkins.yml \
-  exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
-```
-
-## 9. Verify Jenkins Can Reach Nexus
-
-From inside the Jenkins container, check Nexus through the host gateway:
+Check Jenkins can reach Nexus:
 
 ```bash
 docker compose -f devops/jenkins/docker-compose.jenkins.yml \
@@ -248,147 +201,174 @@ Expected:
 200
 ```
 
-If this fails:
+## 8. Jenkins Credentials
 
-- Confirm Nexus is running.
-- Confirm `devops/jenkins/docker-compose.jenkins.yml` has `host.docker.internal:host-gateway`.
-- Restart Jenkins after Docker is fully ready.
-
-## 10. Check Jenkins Credentials
-
-In Jenkins, go to:
+In Jenkins:
 
 ```text
 Manage Jenkins -> Credentials -> System -> Global credentials
 ```
 
-Recommended credentials:
+Required credentials:
 
-| ID | Kind | Username | Password |
+| ID | Kind | Username | Purpose |
 | --- | --- | --- | --- |
-| `github-source-credentials` | Username/token or SSH key | GitHub user | GitHub token or SSH key |
-| `nexus-npm-credentials` | Username with password | `developer-reader` | `NEXUS_DEVELOPER_PASSWORD` from `devops/nexus/.env` |
-| `nexus-docker-jenkins` | Username with password | `jenkins` | `NEXUS_JENKINS_PASSWORD` from `devops/nexus/.env` |
+| `github-source-credentials` | Username/token or SSH key | GitHub user | Checkout private repo branch `nam`. |
+| `nexus-npm-credentials` | Username with password | `developer-reader` | Read from Nexus `npm-group`. |
+| `nexus-docker-jenkins` | Username with password | `jenkins` | Push images and scan Nexus images. |
+| `gitops-repo-credentials` | Username with password | GitHub user | Push GitOps tag commits to branch `nam`. |
 
-To read the Nexus developer password:
+The GitHub token for `gitops-repo-credentials` needs repository contents write access.
 
-```bash
-sed -n 's/^NEXUS_DEVELOPER_PASSWORD=//p' devops/nexus/.env
-```
+## 9. Jenkins Job Parameters
 
-To read the Nexus Jenkins password:
-
-```bash
-sed -n 's/^NEXUS_JENKINS_PASSWORD=//p' devops/nexus/.env
-```
-
-## 11. Run the Jenkins Phase 3 Pipeline
-
-Open the job:
+The Jenkins job should use:
 
 ```text
-attendance-phase3-ci
+Pipeline script from SCM
+Repository URL: https://github.com/nhnamp/devops-system
+Branch: */nam
+Script Path: Jenkinsfile
 ```
 
-Use:
-
-```text
-Build with Parameters
-```
-
-Recommended values for the local Docker Compose setup:
+Use these important parameters for a full CI/CD run:
 
 | Parameter | Value |
 | --- | --- |
 | `NEXUS_NPM_REGISTRY` | `http://host.docker.internal:8081/repository/npm-group/` |
 | `NEXUS_NPM_AUTH_ENABLED` | `true` |
 | `NEXUS_NPM_CREDENTIALS_ID` | `nexus-npm-credentials` |
+| `NEXUS_DOCKER_PUSH_REGISTRY` | `localhost:8082` |
+| `NEXUS_DOCKER_SCAN_REGISTRY` | `host.docker.internal:8082` |
+| `NEXUS_DOCKER_PROXY_REGISTRY` | `localhost:8083` |
+| `NEXUS_DOCKER_CREDENTIALS_ID` | `nexus-docker-jenkins` |
+| `IMAGE_PLATFORM` | `linux/arm64` |
+| `TRIVY_SEVERITY` | `CRITICAL` |
+| `SKIP_TRIVY_IMAGE_SCAN` | `false` |
+| `ENABLE_GITOPS_UPDATE` | `true` |
+| `GITOPS_REPO_URL` | `https://github.com/nhnamp/devops-system.git` |
+| `GITOPS_BRANCH` | `nam` |
+| `GITOPS_VALUES_FILE` | `devops/kubernetes/attendance/values.gitops.yaml` |
+| `GITOPS_IMAGE_REGISTRY` | `host.docker.internal:8082` |
+| `GITOPS_CREDENTIALS_ID` | `gitops-repo-credentials` |
 
-Expected successful stages:
+Expected result:
 
-1. Declarative checkout.
-2. Checkout.
-3. Verify Agent Tools.
-4. Configure npm Registry.
-5. Install Dependencies Through Nexus.
-6. Frontend Lint.
-7. Backend Build.
-8. Frontend Build.
-9. Declarative Post Actions.
+- Jenkins installs dependencies through Nexus.
+- Quality and security gates pass.
+- Backend and frontend images are pushed to Nexus.
+- Trivy scans pushed images.
+- Jenkins commits a new `build-<number>` tag to `values.gitops.yaml` on branch `nam`.
 
-If `NEXUS_NPM_AUTH_ENABLED=false`, the install stage may fail with:
+## 10. GitHub Webhook for Jenkins
 
-```text
-npm error code E401
-Unable to authenticate, need: BASIC realm="Sonatype Nexus Repository Manager"
+GitHub cannot reach local `localhost:8085`. For local lab testing, expose Jenkins with a tunnel such as ngrok:
+
+```bash
+ngrok http 8085
 ```
 
-Fix it by enabling npm auth and using `nexus-npm-credentials`.
-
-## 12. Deploy Attendance to Kubernetes With Helm
-
-Phase 5 adds a Helm chart at:
+Use the generated public URL:
 
 ```text
-devops/kubernetes/attendance
+https://<ngrok-id>.ngrok-free.app/github-webhook/
 ```
 
-Before deploying, Jenkins Phase 4 should have pushed frontend and backend images to Nexus `docker-hosted`.
+In Jenkins job:
 
-Create the namespace and required secrets:
+```text
+Configure -> Build Triggers -> GitHub hook trigger for GITScm polling
+```
+
+In GitHub:
+
+```text
+Repository -> Settings -> Webhooks -> Add webhook
+```
+
+Use:
+
+```text
+Payload URL: https://<ngrok-id>.ngrok-free.app/github-webhook/
+Content type: application/json
+Events: Just the push event
+Active: checked
+```
+
+Push to branch `nam` and confirm GitHub webhook delivery returns HTTP `200`.
+
+## 11. Create Kubernetes Runtime Secrets
+
+Create namespace:
 
 ```bash
 kubectl create namespace attendance
+```
 
+Create Nexus image pull secret:
+
+```bash
 kubectl -n attendance create secret docker-registry nexus-regcred \
   --docker-server=host.docker.internal:8082 \
   --docker-username=k8s-puller \
-  --docker-password='<NEXUS_K8S_PASSWORD>'
-
-kubectl -n attendance create secret generic attendance-backend-secret \
-  --from-literal=DATABASE_URL='postgresql://attendance:<password>@<postgres-host>:5432/attendance?schema=public' \
-  --from-literal=DIRECT_URL='postgresql://attendance:<password>@<postgres-host>:5432/attendance?schema=public' \
-  --from-literal=JWT_SECRET='<strong-jwt-secret>' \
-  --from-literal=GEMINI_API_KEY='<gemini-api-key-or-empty>'
+  --docker-password="$(sed -n 's/^NEXUS_K8S_PASSWORD=//p' devops/nexus/.env)"
 ```
 
-Install or upgrade with a real image tag from Nexus:
+Create backend runtime secret:
+
+```bash
+kubectl -n attendance create secret generic attendance-backend-secret \
+  --from-literal=DATABASE_URL='postgresql://attendance:attendance@host.docker.internal:5432/attendance?schema=public' \
+  --from-literal=DIRECT_URL='postgresql://attendance:attendance@host.docker.internal:5432/attendance?schema=public' \
+  --from-literal=JWT_SECRET='change_me_for_local_phase5_only' \
+  --from-literal=GEMINI_API_KEY=''
+```
+
+If secrets already exist:
+
+```bash
+kubectl -n attendance get secret nexus-regcred attendance-backend-secret
+```
+
+## 12. Deploy or Validate Attendance with Helm
+
+Manual Helm deployment is useful before Argo CD takes over:
 
 ```bash
 helm upgrade --install attendance devops/kubernetes/attendance \
   --namespace attendance \
   --set backend.image.repository=host.docker.internal:8082/attendance/backend \
   --set frontend.image.repository=host.docker.internal:8082/attendance/frontend \
-  --set backend.image.tag=build-11 \
-  --set frontend.image.tag=build-11
+  --set backend.image.tag=build-7 \
+  --set frontend.image.tag=build-7
 ```
 
-Check the rollout:
+For GitOps, Argo CD uses:
+
+```text
+devops/kubernetes/attendance/values.gitops.yaml
+```
+
+Check:
 
 ```bash
 kubectl -n attendance get jobs,pods,svc
 kubectl -n attendance rollout status deployment/attendance-backend
 kubectl -n attendance rollout status deployment/attendance-frontend
+kubectl -n attendance logs job/attendance-backend-migrate
 ```
 
-For detailed validation and troubleshooting, see `docs/PHASE5.md`.
-
-## 13. Start Argo CD GitOps Delivery
-
-Phase 6 adds Argo CD configuration at:
-
-```text
-devops/argocd/
-```
+## 13. Start Argo CD GitOps
 
 Install Argo CD:
 
 ```bash
 kubectl create namespace argocd
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl apply --server-side --force-conflicts -n argocd \
+  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 ```
 
-Wait for core Argo CD workloads:
+Wait:
 
 ```bash
 kubectl -n argocd rollout status deployment/argocd-server
@@ -396,200 +376,307 @@ kubectl -n argocd rollout status deployment/argocd-repo-server
 kubectl -n argocd rollout status statefulset/argocd-application-controller
 ```
 
-Apply the attendance Argo CD Application after repository access is configured:
+Port-forward:
+
+```bash
+kubectl -n argocd port-forward svc/argocd-server 8088:443
+```
+
+Login:
+
+```bash
+ARGOCD_PASSWORD="$(kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d)"
+
+argocd login localhost:8088 \
+  --username admin \
+  --password "$ARGOCD_PASSWORD" \
+  --insecure
+```
+
+Add private GitHub repo access:
+
+```bash
+argocd repo add https://github.com/nhnamp/devops-system.git \
+  --username <github-user> \
+  --password <github-token>
+```
+
+Apply the Application:
 
 ```bash
 kubectl apply -f devops/argocd/attendance-application.yaml
 ```
 
-The Application uses:
+The Application tracks:
 
 ```text
-devops/kubernetes/attendance/values.gitops.yaml
+repoURL: https://github.com/nhnamp/devops-system.git
+targetRevision: nam
+path: devops/kubernetes/attendance
+valueFiles: values.gitops.yaml
 ```
 
-Jenkins can update this file after successful image scans when:
+Sync:
+
+```bash
+argocd app sync attendance
+argocd app wait attendance --health --sync
+```
+
+Expected:
 
 ```text
-ENABLE_GITOPS_UPDATE=true
+Sync Status: Synced
+Health Status: Healthy
 ```
 
-For detailed setup, Jenkins parameters, sync, and rollback procedures, see `docs/PHASE6.md`.
+## 14. Install Observability
 
-## 14. Useful Daily Health Checks
+Add Helm repo:
 
-Show all current lab containers:
+```bash
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+```
+
+Create namespace:
+
+```bash
+kubectl create namespace monitoring
+```
+
+Install kube-prometheus-stack:
+
+```bash
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --namespace monitoring \
+  -f devops/observability/kube-prometheus-stack-values.yaml
+```
+
+Install blackbox exporter:
+
+```bash
+helm upgrade --install blackbox-exporter prometheus-community/prometheus-blackbox-exporter \
+  --namespace monitoring \
+  -f devops/observability/blackbox-exporter-values.yaml
+```
+
+Apply project monitoring resources:
+
+```bash
+kubectl apply -f devops/observability/argocd-servicemonitors.yaml
+kubectl apply -f devops/observability/attendance-probes.yaml
+kubectl apply -f devops/observability/attendance-alerts.yaml
+kubectl apply -f devops/observability/attendance-dashboard.yaml
+```
+
+Check pods:
+
+```bash
+kubectl -n monitoring get pods
+```
+
+Expected:
+
+- Prometheus, Grafana, Alertmanager, blackbox-exporter, node-exporter, kube-state-metrics, and operator pods are `Running`.
+
+## 15. Observability Access
+
+Prometheus:
+
+```bash
+kubectl -n monitoring port-forward svc/monitoring-prometheus 9090:9090
+```
+
+Open:
+
+```text
+http://localhost:9090
+```
+
+Grafana:
+
+```bash
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+```
+
+Open:
+
+```text
+http://localhost:3000
+```
+
+Credentials:
+
+```text
+admin / admin
+```
+
+Alertmanager:
+
+```bash
+kubectl -n monitoring port-forward svc/monitoring-alertmanager 9093:9093
+```
+
+Open:
+
+```text
+http://localhost:9093
+```
+
+Useful Prometheus queries:
+
+```promql
+up
+probe_success
+kube_deployment_status_replicas_available{namespace="attendance"}
+argocd_app_info{name="attendance"}
+```
+
+## 16. Daily Health Checks
+
+Containers:
 
 ```bash
 docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 ```
 
-Check Nexus:
+Kubernetes:
 
 ```bash
-curl -fsS http://localhost:8081/service/rest/v1/status
+kubectl get nodes
+kubectl -n attendance get pods
+kubectl -n argocd get application attendance
+kubectl -n monitoring get pods
 ```
 
-Check attendance backend:
+Application:
 
 ```bash
-curl -fsS http://localhost:5000/api/health
+kubectl -n attendance port-forward svc/attendance-frontend 8080:80
+curl -fsS http://localhost:8080/api/health
 ```
 
-Check attendance frontend:
+Argo CD:
 
 ```bash
-curl -I http://localhost:8080
+argocd app get attendance
 ```
 
-Check Jenkins:
+Prometheus probes:
 
-```bash
-curl -I http://localhost:8085
+```promql
+probe_success{app="attendance"}
 ```
 
-## 15. Stop the Project
+## 17. Stop the Project
 
-Stop the attendance app:
+Stop Compose services:
 
 ```bash
 docker compose -f attendance/docker-compose.devops.yml down
-```
-
-Stop Jenkins:
-
-```bash
 docker compose -f devops/jenkins/docker-compose.jenkins.yml down
-```
-
-Stop Nexus:
-
-```bash
 docker compose --env-file devops/nexus/.env \
   -f devops/nexus/docker-compose.nexus.yml down
 ```
 
-These commands stop containers but keep Docker volumes, so PostgreSQL data, Nexus data, and Jenkins data remain available next time.
-
-## 16. Full Restart Sequence
-
-Use this sequence when the computer has just turned on:
+Stop Minikube:
 
 ```bash
-cd /home/phan-ban-nhat-nam/workspace/coding/nt132-project
+minikube stop
+```
 
+These commands preserve Docker volumes and Kubernetes state unless you explicitly delete them.
+
+## 18. Common Problems
+
+### Nexus Login Fails With Generated Password
+
+The `%` printed by zsh after `cat /nexus-data/admin.password` is not part of the password.
+
+Copy cleanly:
+
+```bash
 docker compose --env-file devops/nexus/.env \
-  -f devops/nexus/docker-compose.nexus.yml up -d
-
-curl -fsS http://localhost:8081/service/rest/v1/status
-
-docker compose -f attendance/docker-compose.devops.yml up -d --build
-
-docker compose -f devops/jenkins/docker-compose.jenkins.yml up -d --build
-
-docker compose -f attendance/docker-compose.devops.yml ps
-docker compose --env-file devops/nexus/.env -f devops/nexus/docker-compose.nexus.yml ps
-docker compose -f devops/jenkins/docker-compose.jenkins.yml ps
+  -f devops/nexus/docker-compose.nexus.yml \
+  exec -T nexus sh -c 'cat /nexus-data/admin.password' \
+  | tr -d '\r\n' \
+  | pbcopy
 ```
 
-Then open:
+### Kubernetes Image Pull Uses HTTPS Against HTTP Nexus
 
-- Attendance frontend: `http://localhost:8080`
-- Backend API health: `http://localhost:5000/api/health`
-- Nexus: `http://localhost:8081`
-- Jenkins: `http://localhost:8085`
+Symptom:
 
-## 17. Common Problems
+```text
+http: server gave HTTP response to HTTPS client
+```
 
-### Docker Commands Fail After Boot
-
-Wait until Docker Desktop is fully running, then retry:
+Fix:
 
 ```bash
-docker ps
+minikube delete
+minikube start --driver=docker \
+  --insecure-registry=host.docker.internal:8082
 ```
 
-### Nexus Returns Connection Refused
+Then recreate namespace and secrets.
 
-Nexus is not ready yet or is not running.
+### Prisma Migration Fails With `P1010`
+
+Confirm Kubernetes can connect to the intended Compose Postgres:
+
+```bash
+kubectl -n attendance run pg-test --rm -it --restart=Never \
+  --image=postgres:16-alpine \
+  -- psql 'postgresql://attendance:attendance@host.docker.internal:5432/attendance' \
+  -c 'select current_user, current_database();'
+```
+
+Expected:
+
+```text
+attendance | attendance
+```
+
+If it fails, check whether another local PostgreSQL is listening on `localhost:5432`.
+
+### Argo CD Says App Path Does Not Exist
+
+Confirm the Application tracks branch `nam`:
+
+```bash
+argocd app get attendance
+```
+
+Expected:
+
+```text
+Target: nam
+Path: devops/kubernetes/attendance
+```
+
+If needed:
+
+```bash
+kubectl -n argocd patch application attendance \
+  --type merge \
+  -p '{"spec":{"source":{"targetRevision":"nam"}}}'
+```
+
+### Alertmanager StatefulSet Is Missing
 
 Check:
 
 ```bash
-docker compose --env-file devops/nexus/.env \
-  -f devops/nexus/docker-compose.nexus.yml ps
+kubectl -n monitoring describe alertmanager monitoring-alertmanager
 ```
 
-Then retry:
+If it reports an undefined receiver, rerun Helm with the current values file:
 
 ```bash
-curl -fsS http://localhost:8081/service/rest/v1/status
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  --namespace monitoring \
+  -f devops/observability/kube-prometheus-stack-values.yaml
 ```
-
-### Jenkins npm Install Fails With `ECONNREFUSED localhost:8081`
-
-Cause:
-
-Jenkins is running inside Docker and `localhost` points to the Jenkins container.
-
-Fix:
-
-Use this Jenkins parameter:
-
-```text
-NEXUS_NPM_REGISTRY=http://host.docker.internal:8081/repository/npm-group/
-```
-
-### Jenkins npm Install Fails With `E401`
-
-Cause:
-
-Nexus requires Basic authentication.
-
-Fix:
-
-Use these Jenkins parameters:
-
-```text
-NEXUS_NPM_AUTH_ENABLED=true
-NEXUS_NPM_CREDENTIALS_ID=nexus-npm-credentials
-```
-
-Confirm `nexus-npm-credentials` exists and uses the `developer-reader` Nexus account.
-
-### Attendance Migration Container Fails
-
-Check logs:
-
-```bash
-docker compose -f attendance/docker-compose.devops.yml logs migrate
-```
-
-Then rebuild:
-
-```bash
-docker compose -f attendance/docker-compose.devops.yml up -d --build
-```
-
-### Port Already In Use
-
-Used ports:
-
-| Port | Service |
-| --- | --- |
-| `5432` | PostgreSQL |
-| `5000` | Backend |
-| `8080` | Frontend |
-| `8081` | Nexus UI/API |
-| `8082` | Nexus Docker hosted |
-| `8083` | Nexus Docker proxy |
-| `8084` | Nexus Docker group |
-| `8085` | Jenkins |
-
-Find the process or container using a port:
-
-```bash
-docker ps --format "table {{.Names}}\t{{.Ports}}"
-```
-
-Stop the conflicting container or change the port mapping in the relevant Compose file.
